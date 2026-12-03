@@ -137,7 +137,6 @@ sortent jamais du serveur, et c'est l'administrateur du client qui en répond,
 pas toi. Les périmètres de `permissions.py` deviennent alors inutiles, et seuls
 les rôles d'application (lecteur, contributeur, admin) gardent un sens.
 
-
 ## 3. La requête : écrite une fois, relue par le client
 
 ```sql

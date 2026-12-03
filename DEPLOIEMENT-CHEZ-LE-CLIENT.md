@@ -1,6 +1,6 @@
 # Faire tourner Le Cockpit sur un poste chez le client
 
-Un cas type, chez une PME agroalimentaire : la base Oracle est dans leurs locaux, le pilote et
+Un cas type, rencontre chez une PME agroalimentaire : la base Oracle est dans leurs locaux, le pilote et
 la connexion existent déjà sur un poste, et tu y accèdes à distance. Le
 tableau de bord tourne donc **là-bas**, et les dirigeants l'ouvrent dans leur
 navigateur depuis le réseau de l'entreprise.
