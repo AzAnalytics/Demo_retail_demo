@@ -18,6 +18,7 @@ import plotly.graph_objects as go
 
 from cockpit_theme import (
     apply_theme, splash, header, footer, plotly_layout, COCKPIT,
+    bandeau_identite, cartes_comptes, tableau_droits,
 )
 import acces                    # verrou d'entrée quand le Cockpit tourne chez un client
 import permissions as perm      # qui voit quelles lignes (l'équivalent du RLS)
@@ -278,9 +279,41 @@ if df.empty:
     st.warning("Aucune vente dans votre périmètre.", icon="🔒")
     st.stop()
 
-# En-tête (toujours affiché)
-header("Maison Lauret",
-       "Concept store déco-maison · 3 boutiques (Toulouse, Auch, Montauban) · données de démonstration")
+# En-tête (toujours affiché), au nom de ce que la personne regarde : le
+# vendeur d'Auch ne doit pas lire « 3 boutiques » au-dessus des seuls chiffres
+# d'Auch. Les boutiques sont lues dans les lignes déjà filtrées.
+def _de(lieu: str) -> str:
+    return ("d'" if lieu[:1].lower() in "aeiouyéèêâîôûh" else "de ") + lieu
+
+
+def en_tete_selon_profil(profil, boutiques: list[str]) -> tuple[str, str, str]:
+    """(sur-titre, titre, sous-titre) de l'en-tête pour la personne connectée."""
+    demo = "données de démonstration"
+    if profil is None:
+        return ("LE COCKPIT", "Maison Lauret",
+                "Concept store déco-maison · 3 boutiques (Toulouse, Auch, "
+                "Montauban) · " + demo)
+    if profil.voit_tout:
+        titre = (f"Maison Lauret, les {len(boutiques)} boutiques"
+                 if len(boutiques) > 1 else "Maison Lauret")
+        return (f"LE COCKPIT · {(profil.nom or profil.identifiant).upper()}", titre,
+                "Concept store déco-maison · " + ", ".join(boutiques) + " · " + demo)
+    if profil.magasins and not (profil.categories or profil.clients):
+        if len(profil.magasins) == 1:
+            titre = "Boutique " + _de(profil.magasins[0])
+        else:
+            titre = ("Boutiques " + _de(", ".join(profil.magasins[:-1]))
+                     + " et " + profil.magasins[-1])
+        return ("LE COCKPIT · MAISON LAURET", titre,
+                "Vos ventes, votre marge, vos produits · " + demo)
+    return ("LE COCKPIT · MAISON LAURET", "Maison Lauret",
+            profil.perimetre_en_clair() + " · " + demo)
+
+
+_boutiques = (sorted(str(m) for m in df["magasin"].dropna().unique())
+              if "magasin" in df.columns else [])
+_sur_titre, _titre, _sous_titre = en_tete_selon_profil(profil, _boutiques)
+header(_titre, _sous_titre, eyebrow=_sur_titre)
 
 # ==================================================================
 # FILTRES (panneau repliable, masqué par défaut)
@@ -291,12 +324,12 @@ SESSION_OUVERTE = bool(PROFILS) or bool(config.ACCESS_PASSWORD)
 if profil is not None or SESSION_OUVERTE:
     qui, sortie = st.columns([5, 1], vertical_alignment="center")
     if profil is not None:
-        # Le détail des droits est dans le panneau d'administration,
-        # pas en bandeau.
-        marques = [profil.nom or profil.identifiant, profil.role]
-        if not profil.voit_tout:
-            marques.append(profil.resume().replace("Périmètre, ", ""))
-        qui.caption("🔒 " + " · ".join(marques))
+        # Qui, avec quel rôle, sur quel périmètre : lisible d'un coup d'œil.
+        # Le tableau complet des droits est dans le panneau d'administration.
+        with qui:
+            bandeau_identite(profil.nom or profil.identifiant, profil.role,
+                             profil.libelle_role, profil.perimetre_en_clair(),
+                             profil.droits_en_clair(), not profil.voit_tout)
     else:
         qui.caption("🔒 Session ouverte.")
     with sortie:
@@ -1053,20 +1086,30 @@ def gestion_des_comptes(donnees: pd.DataFrame) -> None:
 
         st.caption("Couper l'accès vaut mieux que supprimer : la personne ne peut "
                    "plus se connecter, et son historique reste.")
-        st.dataframe(
-            pd.DataFrame([
-                {"Identifiant": l["identifiant"], "Nom": l["nom"],
-                 "Rôle": l["role"],
-                 "Périmètre": ", ".join(comptes._liste(l.get("magasins"))) or "tout",
-                 "Actif": "oui" if l.get("actif", True) else "non"}
-                for l in comptes.lire()
-            ]),
-            hide_index=True, width="stretch",
-        )
+
+
+def personnes_affichees() -> list[dict]:
+    """Les comptes, prêts pour les cartes : depuis la table, sinon le fichier.
+
+    La table dit si l'accès est coupé ; le fichier ne connaît que des comptes
+    actifs.
+    """
+    if COMPTES_EN_BASE:
+        return [{"identifiant": l["identifiant"], "nom": l.get("nom") or "",
+                 "role": l.get("role") or perm.ROLE_PAR_DEFAUT,
+                 "libelle_role": perm.nom_du_role(l.get("role") or perm.ROLE_PAR_DEFAUT),
+                 "perimetre": comptes._liste(l.get("magasins")),
+                 "actif": bool(l.get("actif", True))}
+                for l in comptes.lire()]
+    return [{"identifiant": p.identifiant, "nom": p.nom, "role": p.role,
+             "libelle_role": p.libelle_role,
+             "perimetre": p.magasins + p.categories + p.clients,
+             "actif": True}
+            for p in PROFILS.values()]
 
 
 if autorise_a("administrer") and PROFILS:
-    with st.expander("👤 Comptes et périmètres",
+    with st.expander("👤 Comptes et droits",
                      expanded=bool(st.session_state.get("_comptes_ouvert"))):
         # Une écriture relance la page, ce qui refermerait le panneau et
         # ferait disparaître la confirmation sous les doigts de
@@ -1074,14 +1117,18 @@ if autorise_a("administrer") and PROFILS:
         message = st.session_state.pop("_comptes_message", None)
         if message:
             (st.success if message[0] == "ok" else st.error)(message[1])
-        st.dataframe(
-            pd.DataFrame([
-                {"Identifiant": p.identifiant, "Nom": p.nom, "Rôle": p.role,
-                 "Périmètre": "tout" if p.voit_tout else p.resume().replace("Périmètre, ", "")}
-                for p in PROFILS.values()
-            ]),
-            hide_index=True, width="stretch",
-        )
+        personnes = personnes_affichees()
+        st.markdown("**Les personnes**")
+        cartes_comptes(personnes)
+        st.markdown("**Ce que chaque rôle peut faire**")
+        qui_par_role: dict[str, list[str]] = {}
+        for p in personnes:
+            qui_par_role.setdefault(p["role"], []).append(p["nom"] or p["identifiant"])
+        tableau_droits(perm.ROLES, perm.DROITS_COURTS, perm.LIBELLES_ROLES, qui_par_role)
+        st.caption("Ce que chacun **peut faire** dépend de son rôle. Ce qu'il "
+                   "**voit** dépend de son périmètre : un contributeur limité à "
+                   "Toulouse n'exporte que les ventes de Toulouse. Le filtre est "
+                   "appliqué avant tout calcul.")
         if not COMPTES_EN_BASE:
             st.caption("Les comptes se modifient dans **profils.json**, à côté du "
                        "code. Ce fichier n'est jamais versionné.")

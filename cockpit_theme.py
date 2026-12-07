@@ -23,6 +23,7 @@ Auteur : Alexis Zueras — produit "Le Cockpit".
 """
 from __future__ import annotations
 import base64
+import html
 import os
 import time
 import streamlit as st
@@ -385,3 +386,149 @@ def splash(titre: str = "Le Cockpit",
 
 def footer(texte: str) -> None:
     _md(f'<div class="cockpit-foot">{texte}</div>')
+
+
+# ==================================================================
+# RÔLES — qui est connecté, les comptes, ce que chaque rôle peut faire
+# ==================================================================
+# Une couleur par rôle, la même partout : le bandeau, les cartes et le tableau
+# des droits. Fond et texte : (fond, texte), contrastes vérifiés au-dessus de
+# 4,5:1. Un rôle inconnu prend le gris du lecteur.
+COULEURS_ROLES = {
+    "admin":        ("#0E1E3D", "#E4C580"),
+    "contributeur": ("#E5EDF6", "#2C4F73"),
+    "lecteur":      ("#F0F1F4", "#4A5468"),
+}
+_CADENAS = ('<svg width="13" height="13" viewBox="0 0 24 24" fill="none" '
+            'stroke="currentColor" stroke-width="2" aria-hidden="true" '
+            'style="vertical-align:-2px">'
+            '<rect x="5" y="11" width="14" height="10" rx="2"></rect>'
+            '<path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>')
+_COCHE = ('<svg role="img" aria-label="oui" width="20" height="20" '
+          'viewBox="0 0 24 24" fill="none" stroke="#2E8B6A" stroke-width="2.6">'
+          '<path d="M5 12l5 5 9-10"></path></svg>')
+
+
+def _initiales(nom: str) -> str:
+    mots = [m for m in (nom or "?").replace("-", " ").split() if m]
+    return "".join(m[0] for m in mots[:2]).upper() or "?"
+
+
+def _pastille_role(role: str, libelle: str) -> str:
+    fond, texte = COULEURS_ROLES.get(role, COULEURS_ROLES["lecteur"])
+    return (f'<span style="display:inline-block;background:{fond};color:{texte};'
+            f'border-radius:999px;padding:2px 10px;font-size:.78rem;'
+            f'font-weight:600;white-space:nowrap">{html.escape(libelle)}</span>')
+
+
+def _rond(nom: str, role: str, taille: int = 44) -> str:
+    fond, texte = COULEURS_ROLES.get(role, COULEURS_ROLES["lecteur"])
+    return (f'<div style="width:{taille}px;height:{taille}px;border-radius:50%;'
+            f'background:{fond};color:{texte};display:flex;align-items:center;'
+            f'justify-content:center;flex-shrink:0;font-family:\'Playfair Display\','
+            f'Georgia,serif;font-weight:700;font-size:{taille * 0.38:.0f}px">'
+            f'{html.escape(_initiales(nom))}</div>')
+
+
+def bandeau_identite(nom: str, role: str, libelle_role: str,
+                     perimetre: str, droits: str, restreint: bool) -> None:
+    """Qui est connecté, avec quel rôle, sur quel périmètre : d'un coup d'œil.
+
+    Les textes viennent de la table des comptes, saisie par un administrateur :
+    ils sont échappés, jamais injectés tels quels dans la page.
+    """
+    cadenas = _CADENAS + " " if restreint else ""
+    _md(f"""
+    <div style="background:#FFFFFF;border:1px solid #ECE7DB;border-radius:14px;
+    padding:12px 18px;display:flex;align-items:center;gap:14px">
+      {_rond(nom, role)}
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span style="font-size:1.05rem;font-weight:600;color:{COCKPIT['navy']}">{html.escape(nom)}</span>
+          {_pastille_role(role, libelle_role)}
+        </div>
+        <span style="font-size:.85rem;color:{COCKPIT['muted']}">{cadenas}{html.escape(perimetre)} · {html.escape(droits)}</span>
+      </div>
+    </div>
+    """)
+
+
+def cartes_comptes(personnes: list[dict]) -> None:
+    """Une carte par personne : rôle, périmètre, accès actif ou coupé.
+
+    `personnes` : des dictionnaires avec identifiant, nom, role, libelle_role,
+    perimetre (liste, vide = tout) et actif.
+    """
+    cartes = []
+    for p in personnes:
+        filet =COCKPIT["gold"] if p["role"] == "admin" else (
+            "#3E6D9C" if p["role"] == "contributeur" else "#8892A6")
+        if p["perimetre"]:
+            etiquettes = "".join(
+                f'<span style="background:#F2EFE7;border-radius:6px;padding:3px 8px;'
+                f'font-size:.78rem">{html.escape(str(m))}</span>' for m in p["perimetre"])
+        else:
+            etiquettes = ('<span style="background:#F2EFE7;border-radius:6px;'
+                          'padding:3px 8px;font-size:.78rem">Toute l\'activité</span>')
+        if p["actif"]:
+            statut = ('<span style="font-size:.82rem;color:#2E6B52">'
+                      '<span style="display:inline-block;width:8px;height:8px;'
+                      'border-radius:50%;background:#2E8B6A;margin-right:6px"></span>'
+                      'Accès actif</span>')
+        else:
+            statut = ('<span style="font-size:.82rem;color:#9A2E22">'
+                      '<span style="display:inline-block;width:8px;height:8px;'
+                      'border-radius:50%;background:#C0392B;margin-right:6px"></span>'
+                      'Accès coupé</span>')
+        cartes.append(f"""
+        <div style="background:#FFFFFF;border:1px solid #ECE7DB;border-top:3px solid {filet};
+        border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px">
+            {_rond(p["nom"] or p["identifiant"], p["role"], 40)}
+            <div style="display:flex;flex-direction:column;min-width:0">
+              <span style="font-weight:600;color:{COCKPIT['navy']}">{html.escape(p["nom"] or p["identifiant"])}</span>
+              <span style="font-size:.78rem;color:{COCKPIT['muted']}">identifiant : {html.escape(p["identifiant"])}</span>
+            </div>
+          </div>
+          <div>{_pastille_role(p["role"], p["libelle_role"])}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">{etiquettes}</div>
+          {statut}
+        </div>""")
+    _md('<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));'
+        'gap:12px;margin:4px 0 12px">' + "".join(cartes) + "</div>")
+
+
+def tableau_droits(roles: dict[str, set[str]], droits: dict[str, str],
+                   libelles: dict[str, str], qui: dict[str, list[str]]) -> None:
+    """Les rôles en lignes, les actions en colonnes : qui peut faire quoi.
+
+    `roles` : rôle -> droits ; `droits` : droit -> intitulé de colonne ;
+    `libelles` : rôle -> nom affiché ; `qui` : rôle -> noms des personnes.
+    """
+    entete = "".join(
+        f'<th style="padding:10px 8px;font-size:.8rem;font-weight:600;'
+        f'color:{COCKPIT["navy"]};text-align:center">{html.escape(t)}</th>'
+        for t in droits.values())
+    lignes = []
+    for role, autorises in roles.items():
+        noms = ", ".join(qui.get(role, [])) or "personne pour l'instant"
+        cellules = "".join(
+            f'<td style="padding:10px 8px;text-align:center;border-top:1px solid #ECE7DB">'
+            + (_COCHE if d in autorises else
+               '<span aria-label="non" style="color:#A8AFBD;font-size:1.1rem">–</span>')
+            + "</td>" for d in droits)
+        lignes.append(
+            f'<tr><td style="padding:10px 14px;border-top:1px solid #ECE7DB">'
+            f'{_pastille_role(role, libelles.get(role, role))}'
+            f'<div style="font-size:.76rem;color:{COCKPIT["muted"]};margin-top:4px">'
+            f'{html.escape(noms)}</div></td>{cellules}</tr>')
+    _md(f"""
+    <div style="background:#FFFFFF;border:1px solid #ECE7DB;border-top:3px solid {COCKPIT['gold']};
+    border-radius:12px;overflow-x:auto;margin:4px 0 8px">
+    <table style="width:100%;border-collapse:collapse;font-family:Inter,'Segoe UI',sans-serif">
+    <thead><tr style="background:#F2EFE7">
+    <th style="padding:10px 14px;font-size:.8rem;font-weight:600;color:{COCKPIT['navy']};text-align:left">Rôle</th>
+    {entete}</tr></thead>
+    <tbody>{"".join(lignes)}</tbody>
+    </table></div>
+    """)
