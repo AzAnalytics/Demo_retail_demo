@@ -87,6 +87,28 @@ ROLES: dict[str, set[str]] = {
 }
 ROLE_PAR_DEFAUT = "lecteur"
 
+# Les mots affichés à l'écran. Les clés restent techniques, parce qu'elles sont
+# rangées dans la table des comptes ; la personne, elle, lit un mot français.
+LIBELLES_ROLES = {
+    "lecteur": "Lecteur",
+    "contributeur": "Contributeur",
+    "admin": "Administrateur",
+}
+
+# Les droits, dans l'ordre et avec les mots du tableau des droits de l'écran.
+DROITS_COURTS = {
+    "voir": "Voir ses chiffres",
+    "exporter": "Exporter",
+    "reglages": "Régler l'objectif",
+    "diagnostic": "État technique",
+    "administrer": "Gérer les comptes",
+}
+
+
+def nom_du_role(role: str) -> str:
+    """« admin » -> « Administrateur ». Un rôle inconnu garde son nom."""
+    return LIBELLES_ROLES.get(role, (role or "").capitalize())
+
 
 # ------------------------------------------------------------------
 # Les mots de passe
@@ -159,6 +181,29 @@ class Profil:
         if not actions:
             return f"{self.role.capitalize()}, lecture seule."
         return f"{self.role.capitalize()}, peut {', '.join(actions)}."
+
+    @property
+    def libelle_role(self) -> str:
+        return nom_du_role(self.role)
+
+    def perimetre_en_clair(self) -> str:
+        """« Voit toute l'activité » ou « Ne voit que : Auch »."""
+        if self.voit_tout:
+            return "Voit toute l'activité"
+        morceaux = list(self.magasins)
+        morceaux += [f"catégorie {c}" for c in self.categories]
+        morceaux += [f"client {c}" for c in self.clients]
+        return "Ne voit que : " + ", ".join(morceaux)
+
+    def droits_en_clair(self) -> str:
+        """Ce que la personne peut faire en plus de regarder."""
+        if "administrer" in self.droits:
+            return "accès complet, gère les comptes"
+        en_plus = [DROITS_COURTS[d].lower() for d in DROITS_COURTS
+                   if d in self.droits and d != "voir"]
+        if not en_plus:
+            return "consultation seule"
+        return "peut aussi " + ", ".join(en_plus)
 
     def resume(self) -> str:
         """La phrase affichée à l'écran : chacun sait ce qu'il regarde."""

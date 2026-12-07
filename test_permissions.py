@@ -205,7 +205,9 @@ def test_a_l_ecran_un_profil_magasin_ne_voit_que_son_magasin(tmp_path, monkeypat
         app.button[0].click().run()
         assert not app.exception, [str(e) for e in app.exception]
         ca_auch = next(m for m in app.metric if m.label == "Chiffre d'affaires HT")
-        assert any("Auch" in c.value for c in app.caption)
+        # Le bandeau dit ce que la personne regarde, et l'en-tête aussi.
+        assert any("Ne voit que : Auch" in m.value for m in app.markdown)
+        assert any("Boutique d'Auch" in m.value for m in app.markdown)
 
         # La direction, elle, voit forcément plus.
         app2 = AppTest.from_file("app.py", default_timeout=180)
@@ -213,7 +215,13 @@ def test_a_l_ecran_un_profil_magasin_ne_voit_que_son_magasin(tmp_path, monkeypat
         app2.text_input[0].set_value("direction")
         app2.text_input[1].set_value("secret")
         app2.button[0].click().run()
+        assert not app2.exception, [str(e) for e in app2.exception]
         ca_tout = next(m for m in app2.metric if m.label == "Chiffre d'affaires HT")
+        # L'administrateur a son en-tête, les cartes et le tableau des droits.
+        textes = " ".join(m.value for m in app2.markdown)
+        assert "LE COCKPIT · DIRECTION" in textes
+        assert "Boutique Auch" in textes and "identifiant : auch" in textes
+        assert "Gérer les comptes" in textes and "Administrateur" in textes
 
         en_euros = lambda v: float(v.replace("€", "").replace(" ", "").replace(" ", ""))
         assert en_euros(ca_auch.value) < en_euros(ca_tout.value)
@@ -233,6 +241,44 @@ def test_chaque_role_porte_les_bons_droits():
     assert not contributeur.peut("administrer")
     admin = perm.Profil("c", role="admin")
     assert all(admin.peut(d) for d in perm.DROITS)
+
+
+def test_chaque_role_et_chaque_droit_a_son_mot_a_l_ecran():
+    """Un rôle ou un droit ajouté sans libellé s'afficherait sous son nom technique."""
+    assert set(perm.LIBELLES_ROLES) == set(perm.ROLES)
+    assert list(perm.DROITS_COURTS) == list(perm.DROITS)
+    assert perm.nom_du_role("admin") == "Administrateur"
+    assert perm.nom_du_role("super-chef") == "Super-chef"
+
+
+def test_le_bandeau_dit_le_perimetre_et_les_droits_en_clair():
+    direction = perm.Profil("d", role="admin")
+    assert direction.perimetre_en_clair() == "Voit toute l'activité"
+    assert direction.droits_en_clair() == "accès complet, gère les comptes"
+    vendeur = perm.Profil("v", role="lecteur", magasins=["Auch"])
+    assert vendeur.perimetre_en_clair() == "Ne voit que : Auch"
+    assert vendeur.droits_en_clair() == "consultation seule"
+    toulouse = perm.Profil("t", role="contributeur", magasins=["Toulouse"],
+                           categories=["Cuisine"])
+    assert toulouse.perimetre_en_clair() == "Ne voit que : Toulouse, catégorie Cuisine"
+    assert toulouse.droits_en_clair() == "peut aussi exporter, régler l'objectif"
+
+
+def test_les_noms_saisis_sont_echappes_dans_les_cartes_et_le_bandeau(monkeypatch):
+    """Un nom tapé dans l'écran d'administration ne doit jamais devenir du code."""
+    import cockpit_theme as theme
+
+    rendus: list[str] = []
+    monkeypatch.setattr(theme, "_md", rendus.append)
+    piege = "<script>alert(1)</script>"
+    theme.bandeau_identite(piege, "lecteur", "Lecteur", piege, "consultation seule", True)
+    theme.cartes_comptes([{"identifiant": piege, "nom": piege, "role": "lecteur",
+                           "libelle_role": "Lecteur", "perimetre": [piege],
+                           "actif": False}])
+    theme.tableau_droits(perm.ROLES, perm.DROITS_COURTS, perm.LIBELLES_ROLES,
+                         {"lecteur": [piege]})
+    assert rendus and all("<script>" not in r for r in rendus)
+    assert "Accès coupé" in rendus[1]
 
 
 def test_le_role_par_defaut_est_le_moins_permissif():
