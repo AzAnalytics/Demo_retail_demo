@@ -65,11 +65,15 @@ la compétition sans changer la logique de sélection.
 
 ### Résultats sur les données de démo
 
-Le modèle « Saisonnier ajusté » l'emporte sur toutes les séries. Précision (backtest
-sur 3 mois) : environ **3 à 4 % d'erreur en global**, davantage par segment, parce
-qu'une petite série bouge plus. Le chiffre exact est affiché à l'écran, série par
-série : il n'y a rien à croire sur parole. La zone d'incertitude à 95 % s'élargit avec l'horizon : fiable à court terme,
-plus prudente vers la fin des 12 mois.
+Le modèle retenu change selon la série. Sur les neuf séries de la démo (le total, trois
+magasins, cinq catégories), « Saisonnier ajusté » l'emporte 5 fois, « Tendance
+log-linéaire × profil saisonnier » 4 fois, la régression Ridge jamais. Précision
+(backtest sur 3 mois) : environ **5 % d'erreur sur le total** (5,4 % avec le modèle
+retenu), de 3 à 8 % par magasin ou par catégorie, sauf la catégorie Textile, la plus
+difficile à prévoir sur ces données (environ 19 % avec le meilleur modèle). Le chiffre
+exact est affiché à l'écran, série par série : il n'y a rien à croire sur parole. La
+zone d'incertitude à 95 % s'élargit avec l'horizon : fiable à court terme, plus prudente
+vers la fin des 12 mois.
 
 ### API
 
